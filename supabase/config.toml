@@ -1,0 +1,11 @@
+project_id = "dpm-gomme"
+
+[db]
+major_version = 17
+
+[auth]
+enable_signup = false
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = false

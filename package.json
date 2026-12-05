@@ -1,0 +1,20 @@
+{
+  "name": "dpm-gomme-gestionale",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server/dev.mjs",
+    "demo": "DPM_DEMO=1 node server/dev.mjs",
+    "test": "node --test test/database.test.mjs",
+    "test:browser": "node test/browser.mjs",
+    "build": "node server/build.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "playwright": "1.65.0"
+  }
+}
