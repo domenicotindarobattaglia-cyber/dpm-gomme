@@ -9,8 +9,11 @@
     const mode=active();
     root.dataset.theme=mode;
     for(const button of document.querySelectorAll('[data-theme-toggle]')) {
-      button.textContent=mode==='dark'?'☀ Chiaro':'◐ Scuro';
-      button.setAttribute('aria-label',mode==='dark'?'Passa al tema chiaro':'Passa al tema scuro');
+      const dark=mode==='dark';
+      button.textContent=dark?'☾ Tema scuro':'☀ Tema chiaro';
+      const description=dark?'Tema scuro attivo. Passa al tema chiaro':'Tema chiaro attivo. Passa al tema scuro';
+      button.setAttribute('aria-label',description);
+      button.title=description;
     }
   };
   update();

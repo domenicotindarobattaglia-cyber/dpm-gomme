@@ -57,7 +57,7 @@ let config={demo:false}, me=null, request=0, toastId;
 let state={section:'home',id:null,page:1,view:null,filters:{}};
 let currentData=null;
 let noticeState=null, newestSeen=null, noticePending=false;
-const themeButton=()=>'<button type="button" class="theme-toggle" data-theme-toggle>◐ Scuro</button>';
+const themeButton=()=>'<button type="button" class="theme-toggle" data-theme-toggle>Tema</button>';
 function repaintTheme(){document.dispatchEvent(new Event('dpm:theme-controls'));}
 function badgeMarkup(){
   return '<span class="notice-count" '+(noticeState?.unread?'':'hidden')+'>'+Number(noticeState?.unread||0)+'</span>';

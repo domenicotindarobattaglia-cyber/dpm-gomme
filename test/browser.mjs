@@ -16,7 +16,7 @@ try {
   const mac='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const executablePath=process.env.DPM_CHROME||await access(mac).then(()=>mac).catch(()=>undefined);
   browser=await chromium.launch({executablePath,args:['--no-sandbox'],headless:true});
-  const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  const context=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light'});
   await context.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
   const page=await context.newPage(), errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -25,8 +25,18 @@ try {
   assert.equal((await direct('clients')).status(),401);
   assert.equal((await context.request.post(origin+'/api/dpm?op=login',{headers:{origin:'https://example.test'},data:{}})).status(),403);
   const external=(s)=>s.startsWith('/gestionale')?s:'/gestionale/#'+s;
+  const themeSwitch=page.locator('[data-theme-toggle]');
+  const checkTheme=async(mode,label,next,element='body')=>{
+    await page.getByRole('button',{name:label+' attivo. Passa al tema '+next}).waitFor();
+    assert.ok((await themeSwitch.innerText()).endsWith(label));
+    assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
+    return page.locator(element).evaluate(node=>getComputedStyle(node).backgroundColor);
+  };
 
   await page.goto(origin+'/');
+  const lightBooking=await checkTheme('light','Tema chiaro','scuro');
+  await themeSwitch.click();
+  assert.notEqual(await checkTheme('dark','Tema scuro','chiaro'),lightBooking);
   await page.getByRole('button',{name:/Riparazione foratura/}).click();
   await page.getByRole('button',{name:'Avanti',exact:true}).click();
   await page.locator('.day:not([disabled])').first().click();
@@ -47,6 +57,9 @@ try {
   console.log('✓ Prenotazione web e riferimento salvato');
 
   await page.goto(origin+external('leads'));
+  const darkLogin=await checkTheme('dark','Tema scuro','chiaro','.login-card');
+  await themeSwitch.click();
+  assert.notEqual(await checkTheme('light','Tema chiaro','scuro','.login-card'),darkLogin);
   await page.getByRole('button',{name:'Entra nella demo'}).click();
   await page.getByRole('link',{name:'Cliente Prova Web'}).click();
   await page.getByRole('heading',{name:'Riparazione foratura',exact:true}).waitFor();
@@ -70,13 +83,14 @@ try {
   await page.getByRole('link',{name:'Riparazione foratura',exact:true}).waitFor();
   await page.getByRole('button',{name:'Segna come lette'}).click();
   await page.getByRole('button',{name:'Segna come lette'}).waitFor({state:'detached'});
-  const themeSwitch=page.getByRole('button',{name:'Passa al tema scuro'});
+  const lightDashboard=await checkTheme('light','Tema chiaro','scuro');
   await themeSwitch.click();
-  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  assert.notEqual(await checkTheme('dark','Tema scuro','chiaro'),lightDashboard);
   await page.reload();
   await page.getByRole('heading',{name:'Notifiche',exact:true}).waitFor();
-  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-  await page.getByRole('button',{name:'Passa al tema chiaro'}).click();
+  await checkTheme('dark','Tema scuro','chiaro');
+  await themeSwitch.click();
+  await checkTheme('light','Tema chiaro','scuro');
   console.log('✓ Notifica in app, lettura e tema condiviso');
   console.log('✓ Richiamo, storico lavoro, scheda cliente e veicolo');
 
