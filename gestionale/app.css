@@ -156,6 +156,17 @@ dialog::backdrop{background:#191a1baa}
 .notice-link[aria-current=page]{border-color:#b99100}
 .notice-count{background:#fdca00;color:#181a1b;padding:0 6px;border-radius:20px;min-width:19px;text-align:center}
 .login-theme{display:flex;justify-content:flex-end;margin-bottom:12px}
+.login-card .error{color:var(--red)}
+.password-field{position:relative}
+.password-field input{min-height:48px;padding-inline-end:52px}
+.password-field input::-ms-reveal{display:none}
+.password-toggle{
+  position:absolute;inset-block:2px;inset-inline-end:2px;
+  display:grid;place-items:center;width:44px;border:0;border-radius:6px;
+  background:transparent;color:var(--mute);padding:0
+}
+.password-toggle:hover{background:var(--surface-hover);color:var(--ink)}
+.password-toggle:focus-visible{outline-offset:-1px}
 .agenda-day{font-size:.77rem;letter-spacing:.045em;font-weight:800;text-transform:capitalize;color:var(--mute);padding:11px 0 5px}
 .agenda-day:not(:first-child){border-top:1px solid var(--line);margin-top:7px}
 .field input[type=date],.field input[type=datetime-local],.field select{min-width:0}

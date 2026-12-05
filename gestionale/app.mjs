@@ -21,6 +21,8 @@ const paths={
   external:'<path d="M13 5h6v6m0-6-9 9m8 0v5H5V6h5"/>',
   logout:'<path d="M10 4H4v16h6m5-12 4 4-4 4m4-4H9"/>',
   bell:'<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20a2 2 0 0 0 4 0"/>',
+  eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  eyeOff:'<path d="M3 3l18 18M10 6.2A10.7 10.7 0 0 1 12 6c6.5 0 10 6 10 6a13 13 0 0 1-3.1 3.4M6.5 7.8A14 14 0 0 0 2 12s3.5 6 10 6c1.4 0 2.7-.3 3.8-.8M10.2 10.2a2.5 2.5 0 0 0 3.6 3.6"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>'
 };
 const ico=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[n]+'</svg>';
@@ -100,10 +102,14 @@ function frame(content) {
 }
 function login(error='') {
   ++request;
+  const demoEmail=config.simulation&&!config.demo?'demo-dpm@example.test':'';
+  const passwordInput='<div class="field"><label for="login-password">Password</label>'
+    +'<div class="password-field"><input id="login-password" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>'
+    +'<button class="password-toggle" data-action="toggle-password" type="button" aria-controls="login-password" aria-label="Mostra password" title="Mostra password">'+ico('eye')+'</button></div></div>';
   shell.innerHTML='<main class="login-screen"><section class="login-card panel"><div class="login-theme">'+themeButton()+'</div>'+brand()+'<div class="kicker">Area riservata</div><h1>Accesso officina</h1>'
     +'<p>'+(config.simulation?'Ambiente di prova. Usa solo dati inventati.':'Accedi con l’account autorizzato dell’officina.')+'</p>'
     +'<form id="login" class="form">'
-    +(config.demo?'':field('Email','email','',{type:'email',required:true,autocomplete:'username'})+field('Password','password','',{type:'password',required:true,autocomplete:'current-password'}))
+    +(config.demo?'':field('Email','email',demoEmail,{type:'email',required:true,autocomplete:'username'})+passwordInput)
     +'<p class="error" role="alert">'+esc(error)+'</p><button class="btn primary" type="submit">'+(config.demo?'Entra nella demo':'Accedi')+'</button></form><a class="back" href="/">← Torna alle prenotazioni</a></section></main>';
   repaintTheme();
 }
@@ -532,7 +538,15 @@ shell.addEventListener('click',async e=>{
   const btn=e.target.closest('button[data-action]');
   if(!btn)return;
   const k=btn.dataset.action;
-  if(['notice-read','push-on','push-off','telegram-test'].includes(k)){
+  if(k==='toggle-password'){
+    const input=btn.form.elements.password;
+    const reveal=input.type==='password';
+    const label=reveal?'Nascondi password':'Mostra password';
+    input.type=reveal?'text':'password';
+    btn.setAttribute('aria-label',label);
+    btn.title=label;
+    btn.innerHTML=ico(reveal?'eyeOff':'eye');
+  }else if(['notice-read','push-on','push-off','telegram-test'].includes(k)){
     btn.disabled=true;
     try{
       const message=k==='push-on'||k==='push-off'
@@ -553,7 +567,7 @@ shell.addEventListener('submit',async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(form));
   if(form.id==='login'){
-    const b=form.querySelector('button');b.disabled=true;
+    const b=form.querySelector('button[type="submit"]');b.disabled=true;
     try{await api('login',{},data);me=await api('me');route();}
     catch(e){form.querySelector('.error').textContent=e.message;}
     finally{b.disabled=false;}
