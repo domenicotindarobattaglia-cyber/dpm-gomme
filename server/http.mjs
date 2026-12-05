@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { dispatchAppointment, notificationFeed, notificationAction } from './notifications.mjs';
 import { HttpError, upstream } from './store.mjs';
 import { str, one, date, uuid, email, service, validAction, today, addDays, midnight } from './validation.mjs';
 
@@ -51,9 +52,16 @@ const pdfBuffer=s=>Buffer.from(s,'base64');
 
 export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fetcher=upstream}={}) {
   const getStore=typeof store==='function'?store:()=>store;
+  const simulation=demo||(env.VERCEL_ENV==='preview'&&env.DPM_SIMULATION==='1'&&Boolean(origin));
   const privacy=safeUrl(env.DPM_PRIVACY_URL);
-  const publicEnabled=demo||Boolean(privacy&&origin&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY);
-  const emailEnabled=!demo&&Boolean(env.RESEND_API_KEY&&env.DPM_INVOICE_FROM);
+  const publicEnabled=simulation||Boolean(privacy&&origin&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY);
+  const emailEnabled=!simulation&&Boolean(env.RESEND_API_KEY&&env.DPM_INVOICE_FROM);
+  const slotFunction=simulation?'dpm_sim_slots':'dpm_slots';
+  const bookingFunction=simulation?'dpm_sim_book':'dpm_book';
+  const operationFunction=simulation?'dpm_sim_operation':'dpm_operation';
+  async function dispatch(s,id) {
+    await dispatchAppointment(s,id,simulation).catch(e=>console.warn('Notifiche non inviate',{code:e.code||e.name}));
+  }
   async function staff(s,req) {
     const token=cookieVal(req);
     if(!token) throw authError();
@@ -65,7 +73,7 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
     return {user,token};
   }
   async function verifyChallenge(body) {
-    if(demo) return;
+    if(simulation) return;
     if(!publicEnabled) throw cfgError();
     const token=str(body.challenge,1,2048,'la verifica antispam');
     const data=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
@@ -88,7 +96,7 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
       const method=req.method;
       if(method!=='GET'&&method!=='POST') throw new HttpError(405,'Metodo non consentito.');
       if(method==='POST'&&(!origin||req.headers.origin!==origin)) throw new HttpError(403,'Origine della richiesta non valida.');
-      if(op==='config'&&method==='GET') return send(200,{demo,enabled:publicEnabled,today:today(),privacy,siteKey:demo?null:env.TURNSTILE_SITE_KEY||null});
+      if(op==='config'&&method==='GET') return send(200,{demo,simulation,enabled:publicEnabled,today:today(),privacy,siteKey:simulation?null:env.TURNSTILE_SITE_KEY||null});
       const s=getStore();
       if(op==='login'&&method==='POST') {
         const b=await jsonBody(req);
@@ -118,7 +126,7 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
       }
       if(op==='slots'&&method==='GET') {
         if(!publicEnabled) throw cfgError();
-        const slots=await s.rpc('dpm_slots',{p_service:service(p.get('service')),p_web:true});
+        const slots=await s.rpc(slotFunction,{p_service:service(p.get('service')),p_web:true});
         return send(200,slots.map(x=>({day:asDate(x.day),minute:x.minute})));
       }
       if(op==='booking'&&method==='POST') {
@@ -126,14 +134,21 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
         const b=await jsonBody(req);
         const data=validAction(op,b);
         await verifyChallenge(b);
-        return send(201,await s.rpc('dpm_book',{p_data:data,p_web:true}));
+        const booking=await s.rpc(bookingFunction,{p_data:data,p_web:true});
+        await dispatch(s,booking.id);
+        return send(201,booking);
       }
 
       const {user,token}=await staff(s,req);
       const day=today(), opt=method==='GET'?pag(p):{};
       if(op==='me'&&method==='GET') {
         const services=await s.select('dpm_services',token,[['active','eq',true]],{limit:50,order:'name.asc'});
-        return send(200,{demo,emailEnabled,email:user.email,today:day,services});
+        return send(200,{demo,simulation,emailEnabled,email:user.email,today:day,services});
+      }
+      if(op==='notifications'&&method==='GET') return send(200,await notificationFeed(s,user,token));
+      if(op==='notifications'&&method==='POST') {
+        const b=await jsonBody(req);
+        return send(200,await notificationAction(s,user,b.action,b));
       }
       if(op==='overview'&&method==='GET') {
         const from=date(p.get('from')||day.slice(0,7)+'-01'), to=date(p.get('to')||day);
@@ -155,7 +170,7 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
       }
       if(op==='desk-slots'&&method==='GET') {
         const skip=p.get('skip')?uuid(p.get('skip')):null;
-        const slots=await s.rpc('dpm_slots',{p_service:service(p.get('service')),p_web:false,p_skip:skip,p_day:date(p.get('day'))});
+        const slots=await s.rpc(slotFunction,{p_service:service(p.get('service')),p_web:false,p_skip:skip,p_day:date(p.get('day'))});
         return send(200,slots.map(x=>({day:asDate(x.day),minute:x.minute})));
       }
       if(op==='leads'&&method==='GET') {
@@ -247,13 +262,17 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
       if(op==='action'&&method==='POST') {
         const b=await jsonBody(req);
         const a=one(b.action,actions,'l’operazione');
-        return send(200,await s.rpc('dpm_operation',{p_action:a,p_data:validAction(a,b),p_actor:user.id,p_key:b.operationId?uuid(b.operationId):null}));
+        const result=await s.rpc(operationFunction,{p_action:a,p_data:validAction(a,b),p_actor:user.id,p_key:b.operationId?uuid(b.operationId):null});
+        if(a==='book')await dispatch(s,result.id);
+        return send(200,result);
       }
       throw new HttpError(404,'Operazione non disponibile.');
     } catch(e) {
       const mapped={
         'SLOT_UNAVAILABLE':[409,'Questo orario non è più disponibile. Scegline un altro.'],
         'BOOKING_LIMIT':[429,'Troppe prenotazioni per questo numero. Riprova più tardi.'],
+        'PUSH_DEVICE_LIMIT':[409,'Hai raggiunto il limite di 10 dispositivi.'],
+        'PUSH_DEVICE_OWNED':[409,'Questo browser è associato a un altro account.'],
         'PAYMENT_LIMIT':[409,'L’importo non è compatibile con il saldo dell’intervento.'],
         'CHECK_EMAIL':[409,'Verifica il precedente tentativo nel pannello del provider prima di inviare di nuovo.'],
         '23P01':[409,'L’orario si sovrappone a un altro impegno.'],

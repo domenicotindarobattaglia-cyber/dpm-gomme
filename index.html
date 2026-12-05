@@ -6,6 +6,7 @@
 <title>D.P.M. Gomme – Prenota</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="/assets/theme.js"></script>
 <style>
 /*
 VOICE: concreto, da officina, rassicurante: si prenota in un minuto dal telefono.
@@ -98,10 +99,18 @@ footer h3{color:var(--y);font-size:20px;margin:0 0 4px}
 footer p{margin:0}
 @media(max-width:600px){.row2,footer .in{grid-template-columns:minmax(0,1fr)}.wm b{font-size:32px}}
 .msg{overflow-wrap:anywhere}.booking-notice{margin:12px 0 0}.booking-notice a{color:inherit;text-underline-offset:3px}.booking-loader{min-height:145px}.btn.retry{width:100%;margin-top:12px}
+
+.theme-switch{display:flex;justify-content:flex-end;max-width:560px;margin:0 auto}
+.theme-switch button{min-height:44px;background:#1f1f1f;color:#fff;border:1px solid #444;border-radius:9px;padding:4px 11px;cursor:pointer}
+#simulation-banner{margin:0 0 12px;padding:10px 12px;border:1px solid var(--yd);border-radius:8px;color:var(--ink);background:var(--soft);font-size:.92rem}
+.sum b{min-width:0;overflow-wrap:anywhere}.sum span{flex:none}
+.days:focus-visible{outline-offset:3px}
+@media(max-width:380px){.day{width:53px}.nav{gap:7px}.btn.ghost{padding-inline:10px}.btn{line-height:1.13}}
 </style>
 </head>
 <body>
 <header class="top">
+  <div class="theme-switch"><button type="button" data-theme-toggle>◐ Scuro</button></div>
   <div class="brand"><img src="/assets/dpm-logo.jpg" alt="D.P.M. Gomme" width="640" height="432"></div>
   <div class="info">
     <span>Via S. Marco 33/A, Fermo</span>
@@ -110,6 +119,7 @@ footer p{margin:0}
 <div class="tread"></div>
 
 <main>
+  <p id="simulation-banner" hidden>Simulazione con dati fittizi. Le prenotazioni di prova compariranno nel gestionale demo.</p>
   <div class="card" id="app"><p>Caricamento delle prenotazioni…</p></div>
   <p class="note" id="booking-note" aria-live="polite"></p>
 </main>
@@ -117,7 +127,7 @@ footer p{margin:0}
 <div class="tread"></div>
 <footer>
   <div class="in">
-    <div><h3>Orari</h3><p>Lun–Ven 8:00–12:30 e 14:30–19:00<br>Sabato 8:00–12:30<br>Domenica chiuso</p></div>
+    <div><h3>Orari</h3><p id="opening-hours">Lun–Ven 8:00–12:30 e 14:30–19:00<br>Sabato 8:00–12:30<br>Domenica chiuso</p></div>
     <div><h3>Dove siamo</h3><p>D.P.M. di Agostini Pierino<br>Via S. Marco 33/A – 63900 Fermo (FM)<br>Carte, bancomat e pagamenti digitali</p></div>
   </div>
 </footer>

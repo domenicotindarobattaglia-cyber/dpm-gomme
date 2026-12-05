@@ -16,5 +16,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
     "playwright": "1.65.0"
+  },
+  "dependencies": {
+    "web-push": "4.0.0"
   }
 }

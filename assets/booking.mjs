@@ -23,6 +23,16 @@ const hm=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
 const key=d=>d.toISOString().slice(0,10);
 let DAYS=[], config, availability=[], requestId=null, challenge=null, widget=null, stateMessage='', inFlight=false;
 const note=document.getElementById('booking-note');
+function focusStep(){
+  const heading=app.querySelector('h2');
+  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+  const move=matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
+  app.scrollIntoView({behavior:move,block:'start'});
+}
+function removeChallenge(){
+  if(widget!==null&&window.turnstile)window.turnstile.remove(widget);
+  widget=null;challenge=null;
+}
 const fmt=(d,options)=>d.toLocaleDateString('it-IT',{...options,timeZone:'UTC'});
 async function api(op,{params={},body}={}){
   const res=await fetch('/api/dpm?'+new URLSearchParams({op,...params}),body===undefined?{}:{
@@ -40,7 +50,7 @@ async function loadSlots(){
   app.innerHTML='<div class="booking-loader" role="status"><h2>Controllo gli orari disponibili…</h2></div>';
   try {
     availability=await api('slots',{params:{service:S.svc}});
-    S.step=2;render();
+    S.step=2;render();focusStep();
   } catch(e) { app.innerHTML='<h2>Non riesco a caricare gli orari</h2><p>'+esc(e.message)+'</p><button class="btn retry" id="retry-slots">Riprova</button><button class="btn ghost retry" id="services">Cambia servizio</button>'; }
 }
 let captchaLoad;
@@ -77,9 +87,9 @@ async function submit(){
   try {
     S.confirmed=await api('booking',{body:{requestId,challenge,service:S.svc,day:key(DAYS[S.day]),minute:S.time,
       name:S.f.nome,phone:S.f.tel,plate:S.f.targa,model:S.f.auto,tyreSize:S.f.misura,notes:S.f.note}});
-    S.step=5;render();
+    removeChallenge();S.step=5;render();focusStep();
   } catch(e) {
-    if(e.status===409){S.time=null;requestId=null;stateMessage=e.message;await loadSlots();}
+    if(e.status===409){removeChallenge();S.time=null;requestId=null;stateMessage=e.message;await loadSlots();}
     else {
       btn.textContent='Conferma prenotazione';back.disabled=false;
       document.querySelector('#msg').textContent=e.message;
@@ -113,7 +123,13 @@ function render(){
       }
     }
     app.innerHTML=html+'<div class="nav"><button class="btn ghost" id="back">Indietro</button><button class="btn" id="next" '+(S.time!=null?'':'disabled')+'>Avanti</button></div>';
-    const sd=app.querySelector('.day.sel');if(sd)sd.scrollIntoView({block:'nearest',inline:'nearest'});
+    const sd=app.querySelector('.day.sel');
+    const strip=app.querySelector('.days');
+    if(sd&&strip){
+      const offset=sd.offsetLeft-strip.offsetLeft;
+      if(offset<strip.scrollLeft||offset+sd.offsetWidth>strip.scrollLeft+strip.clientWidth)
+        strip.scrollLeft=Math.max(0,offset-strip.clientWidth/2+sd.offsetWidth/2);
+    }
   }
   if(S.step===3){
     const f=S.f,inp=(id,lab,ph,type,opt)=>'<label for="'+id+'">'+lab+(opt?' <em>(facoltativo)</em>':'')+'</label><input id="'+id+'" type="'+(type||'text')+'" placeholder="'+ph+'" value="'+esc(f[id])+'">';
@@ -133,9 +149,9 @@ function render(){
   if(S.step===5){
     const s=SERV.find(x=>x.id===S.svc);
     app.innerHTML='<div class="done"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#111"/><circle cx="50" cy="50" r="42" fill="none" stroke="#3a3a3a" stroke-width="8" stroke-dasharray="6 5"/><circle cx="50" cy="50" r="30" fill="#fdca00"/><path d="M37 51l9 9 17-19" stroke="#111" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'+
-      '<h2>Prenotazione confermata!</h2><p>Ti aspettiamo <b>'+esc(fmtDay(DAYS[S.day]))+' alle '+hm(S.time)+'</b> per: '+esc(s.n.toLowerCase())+'.</p><p>Riferimento <b>'+esc(S.confirmed.id.slice(0,8).toUpperCase())+'</b></p>'+
-      '<div class="acts"><a class="btn wab" href="'+waLink(s)+'" target="_blank" rel="noopener">Scrivi all’officina su WhatsApp</a><a class="btn ghost cal" href="'+calLink(s)+'" target="_blank" rel="noopener">Aggiungi al mio calendario</a></div>'+
-      '<p class="note">L’appuntamento è già in agenda. Usa WhatsApp se devi chiedere qualcosa all’officina.</p>'+
+      '<h2>Prenotazione confermata!</h2><p>'+(config.simulation?'Prova registrata per ':'Ti aspettiamo ')+'<b>'+esc(fmtDay(DAYS[S.day]))+' alle '+hm(S.time)+'</b> per: '+esc(s.n.toLowerCase())+'.</p><p>Riferimento <b>'+esc(S.confirmed.id.slice(0,8).toUpperCase())+'</b></p>'+
+      (config.simulation?'<p class="note">La prova è visibile nell’agenda, nei richiami e nelle notifiche del gestionale.</p><div class="acts"><a class="btn ghost" href="/gestionale/#job/'+esc(S.confirmed.id)+'" target="_blank" rel="noopener">Apri nel gestionale demo</a></div>'
+      :'<div class="acts"><a class="btn wab" href="'+waLink(s)+'" target="_blank" rel="noopener">Scrivi all’officina su WhatsApp</a><a class="btn ghost cal" href="'+calLink(s)+'" target="_blank" rel="noopener">Aggiungi al mio calendario</a></div><p class="note">L’appuntamento è già in agenda.</p>')+
       '<div class="nav"><button class="btn ghost" id="again" style="flex:1">Nuova prenotazione</button></div></div>';
   }
 }
@@ -164,11 +180,11 @@ app.addEventListener('click',e=>{
   if(b.dataset.s){S.svc=b.dataset.s;S.day=null;S.time=null;requestId=null;stateMessage='';render();return}
   if(b.dataset.d){S.day=+b.dataset.d;S.time=null;requestId=null;stateMessage='';render();return}
   if(b.dataset.t){S.time=+b.dataset.t;requestId=null;stateMessage='';render();return}
-  if(b.id==='back'){if(S.step===3)readForm();S.step--;render();window.scrollTo({top:0,behavior:'smooth'});return}
+  if(b.id==='back'){if(S.step===3)readForm();if(S.step===4)removeChallenge();S.step--;render();focusStep();return}
   if(b.id==='retry-slots'){loadSlots();return}
   if(b.id==='services'){S.step=1;render();return}
-  if(b.id==='next'){if(S.step===1){loadSlots();return}if(S.step===4){submit();return}if(S.step===3&&!validate())return;S.step++;render();app.scrollIntoView({behavior:'smooth',block:'start'});return}
-  if(b.id==='again'){requestId=null;stateMessage='';S.step=1;S.svc=null;S.day=null;S.time=null;S.f={nome:'',tel:'',targa:'',auto:'',misura:'',note:''};render()}
+  if(b.id==='next'){if(S.step===1){loadSlots();return}if(S.step===4){submit();return}if(S.step===3&&!validate())return;S.step++;render();focusStep();return}
+  if(b.id==='again'){requestId=null;stateMessage='';S.step=1;S.svc=null;S.day=null;S.time=null;S.f={nome:'',tel:'',targa:'',auto:'',misura:'',note:''};render();focusStep()}
 });
 async function init(){
   try {
@@ -176,7 +192,10 @@ async function init(){
     if(!config.enabled) throw new Error('Per fissare un appuntamento contatta l’officina.');
     const start=Date.parse(config.today+'T12:00:00Z');
     DAYS=Array.from({length:21},(_,i)=>new Date(start+i*86400000));
-    if(config.demo) note.textContent='Ambiente dimostrativo. Non usare dati personali reali.';
+    if(config.simulation){
+      document.getElementById('simulation-banner').hidden=false;
+      document.getElementById('opening-hours').textContent='Calendario di prova · tutti i giorni, dalle 9:00 alle 19:30';
+    }
     render();
   } catch(e) {app.innerHTML='<h2>Prenotazioni online non disponibili</h2><p>'+esc(e.message)+'</p><p><a href="tel:+393928668059">Chiama l’officina · 392 866 8059</a></p>';}
 }

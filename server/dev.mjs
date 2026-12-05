@@ -23,6 +23,11 @@ const pages=new Map([
   ['/gestionale/app.css',['gestionale/app.css','text/css']],['/gestionale/app.mjs',['gestionale/app.mjs','text/javascript']],
   ['/assets/booking.mjs',['assets/booking.mjs','text/javascript']],
   ['/assets/dpm-logo.jpg',['assets/dpm-logo.jpg','image/jpeg']],
+  ['/assets/theme.js',['assets/theme.js','text/javascript']],
+  ['/assets/app-icon-192.png',['assets/app-icon-192.png','image/png']],
+  ['/assets/app-icon-512.png',['assets/app-icon-512.png','image/png']],
+  ['/gestionale/manifest.webmanifest',['gestionale/manifest.webmanifest','application/manifest+json']],
+  ['/gestionale/sw.js',['gestionale/sw.js','text/javascript']],
 ]);
 createServer(async(req,res)=>{
   const path=new URL(req.url,origin).pathname;

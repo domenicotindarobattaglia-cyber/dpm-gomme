@@ -20,6 +20,7 @@ const paths={
   plus:'<path d="M12 5v14M5 12h14"/>',
   external:'<path d="M13 5h6v6m0-6-9 9m8 0v5H5V6h5"/>',
   logout:'<path d="M10 4H4v16h6m5-12 4 4-4 4m4-4H9"/>',
+  bell:'<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20a2 2 0 0 0 4 0"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>'
 };
 const ico=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[n]+'</svg>';
@@ -53,6 +54,12 @@ const detail=(items)=>'<dl class="meta">'+items.map(([k,v])=>'<div><dt>'+esc(k)+
 let config={demo:false}, me=null, request=0, toastId;
 let state={section:'home',id:null,page:1,view:null,filters:{}};
 let currentData=null;
+let noticeState=null, newestSeen=null, noticePending=false;
+const themeButton=()=>'<button type="button" class="theme-toggle" data-theme-toggle>◐ Scuro</button>';
+function repaintTheme(){document.dispatchEvent(new Event('dpm:theme-controls'));}
+function badgeMarkup(){
+  return '<span class="notice-count" '+(noticeState?.unread?'':'hidden')+'>'+Number(noticeState?.unread||0)+'</span>';
+}
 const moneyFields=[
   ['worked','Valore lavori','Lavori completati nel periodo','wheel'],
   ['received','Incassato','Pagamenti registrati nel periodo','euro'],
@@ -76,7 +83,7 @@ function notify(text) {
 }
 function getRoute() {
   const [section,id]=location.hash.slice(1).split('/');
-  if(sections.some(n=>n[0]===section)) return {section,id:null};
+  if(section==='notifications'||sections.some(n=>n[0]===section)) return {section,id:null};
   if(['job','lead','client','invoice'].includes(section)&&/^[a-f0-9-]{36}$/i.test(id||'')) return {section,id};
   return {section:'home',id:null};
 }
@@ -86,16 +93,19 @@ function frame(content) {
   return '<div class="frame"><aside class="side">'+brand()+'<p class="navlabel">GESTIONE OFFICINA</p><nav class="nav" aria-label="Gestionale">'
     +sections.map(([key,icon,label])=>'<a href="#'+key+'" '+(active===key?'aria-current="page"':'')+'>'+ico(icon)+esc(label)+'</a>').join('')
     +'</nav><div class="sidefoot"><a class="footlink" href="/" target="_blank" rel="noopener">'+ico('external')+'Pagina prenotazioni</a><button type="button" class="footlink" data-action="logout">'+ico('logout')+'Esci</button></div></aside>'
-    +'<div class="workspace"><header class="topbar"><span class="crumb">D.P.M. Gomme &nbsp;/&nbsp; Fermo</span><span class="online '+(me.demo?'demo':'')+'"><i class="dot"></i>'
-    +(me.demo?'Demo locale · dati di prova':'Area riservata')+'</span></header><main id="content" tabindex="-1">'+content+'</main></div></div>';
+    +'<div class="workspace"><header class="topbar"><span class="online '+(me.simulation?'demo':'')+'"><i class="dot" aria-hidden="true"></i>'
+    +(me.simulation?'Simulazione · dati di prova':'Area riservata')+'</span><div class="top-actions">'
+    +'<a class="notice-link" href="#notifications" '+(active==='notifications'?'aria-current="page"':'')+'>'+ico('bell')+'<span>Notifiche</span>'+badgeMarkup()+'</a>'
+    +themeButton()+'</div></header><main id="content" tabindex="-1">'+content+'</main></div></div>';
 }
 function login(error='') {
   ++request;
-  shell.innerHTML='<main class="login-screen"><section class="login-card panel">'+brand()+'<div class="kicker">Area riservata</div><h1>Accesso officina</h1>'
-    +'<p>'+(config.demo?'Demo locale. Usa solo dati inventati.':'Accedi con l’account autorizzato dell’officina.')+'</p>'
+  shell.innerHTML='<main class="login-screen"><section class="login-card panel"><div class="login-theme">'+themeButton()+'</div>'+brand()+'<div class="kicker">Area riservata</div><h1>Accesso officina</h1>'
+    +'<p>'+(config.simulation?'Ambiente di prova. Usa solo dati inventati.':'Accedi con l’account autorizzato dell’officina.')+'</p>'
     +'<form id="login" class="form">'
     +(config.demo?'':field('Email','email','',{type:'email',required:true,autocomplete:'username'})+field('Password','password','',{type:'password',required:true,autocomplete:'current-password'}))
     +'<p class="error" role="alert">'+esc(error)+'</p><button class="btn primary" type="submit">'+(config.demo?'Entra nella demo':'Accedi')+'</button></form><a class="back" href="/">← Torna alle prenotazioni</a></section></main>';
+  repaintTheme();
 }
 function metric(label,value,sub,icon,highlight=false) {
   return '<article class="metric'+(highlight?' highlight':'')+'"><div class="mt">'+esc(label)+'<span class="mi">'+ico(icon)+'</span></div>'
@@ -134,7 +144,7 @@ function renderAgenda(d) {
   return heading('Agenda','Prenotazioni online e inserite in officina. Orari di Fermo.',button('Blocca orario','block')+button('+ Prenota','book','primary'))
     +'<form class="toolbar" data-filter>'+field('Dal','from',from,{type:'date',required:true})+field('Al','to',to,{type:'date',required:true})
     +select('Stato','status',[['','Tutti'],...agStates.map(k=>[k,statusNames[k]])],f.status||'')+'<button class="btn" type="submit">Applica</button></form>'
-    +panel('Calendario',d.items.length?d.items.map(j=>jobRow(j,true)).join(''):empty('Nessun impegno in questo periodo.'),'<span>'+esc(dateLabel(from))+' – '+esc(dateLabel(to))+'</span>')+pager(d);
+    +panel('Calendario',d.items.length?agendaGroups(d.items):empty('Nessun impegno in questo periodo.'),'<span>'+esc(dateLabel(from))+' – '+esc(dateLabel(to))+'</span>')+pager(d);
 }
 function renderLeads(d) {
   const f=state.filters;
@@ -221,17 +231,93 @@ function renderInvoice(d) {
     +(!me.emailEnabled?' L’invio email non è configurato.':!recipient?' Aggiungi prima l’email alla scheda cliente.':'')+'</p></div>';
 }
 
-async function refresh() {
+
+function agendaGroups(items) {
+  let day='';
+  return items.map(job=>{
+    const current=localDay(job.starts_at);
+    if(day===current)return jobRow(job);
+    day=current;
+    return '<h3 class="agenda-day">'+esc(dateLabel(job.starts_at,{weekday:'long',day:'numeric',month:'long'}))+'</h3>'+jobRow(job);
+  }).join('');
+}
+function renderNotifications(d) {
+  const hasPush='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  const blocked=hasPush&&Notification.permission==='denied';
+  const delivery=d.publicPushKey && hasPush
+    ?(blocked?'<p class="info">Le notifiche sono bloccate. Abilitale dalle impostazioni di questo sito nel browser.</p>'
+      :'<div class="actions">'+button('Attiva su questo dispositivo','push-on','primary')+button('Disattiva su questo dispositivo','push-off')+'</div>')
+    :'<p class="info">'+(d.publicPushKey?'Su iPhone e iPad, aggiungi il gestionale alla schermata Home e riaprilo da lì.':'Web Push non è attivo in questo ambiente.')+'</p>';
+  const botActions=d.telegramBot
+    ?'<p class="notes">Bot collegato: @'+esc(d.telegramBot)+'</p><div class="actions">'+button('Invia una prova','telegram-test')+button('Scollega','telegram-off')+'</div>'
+    :'<p class="notes muted">Apri il bot in Telegram, premi Avvia, poi collega il token e l’ID della chat.</p>'
+      +(d.telegramAvailable?button('Collega Telegram','telegram-on','primary'):'<p class="info">Collegamento Telegram non configurato.</p>');
+  const notifications=d.events.length?d.events.map(e=>row(e.service_name,dateTime(e.starts_at),
+    (!d.lastReadAt||+new Date(e.created_at)>+new Date(d.lastReadAt))?'<span class="pill new">Nuova</span>':'',
+    '#job/'+e.appointment_id)).join(''):empty('Non ci sono ancora notifiche.');
+  return heading('Notifiche','Apri un avviso per vedere il relativo appuntamento.',d.unread?button('Segna come lette','notice-read'):'')
+    +'<div class="split">'+panel('Nuove prenotazioni',notifications)+'<div class="stack">'
+    +panel('Notifiche sul dispositivo','<p class="notes muted">Ricevi un avviso anche con il gestionale chiuso. Dispositivi associati: '+d.devices+'.</p>'+delivery)
+    +panel('Telegram',botActions)+'</div></div>';
+}
+async function loadNoticeBadge() {
+  if(!me||noticePending||document.hidden)return;
+  noticePending=true;
+  const user=me;
+  try{
+    const data=await api('notifications');
+    if(me!==user)return;
+    const event=data.events[0];
+    const isNew=event&&newestSeen!==null&&newestSeen!==event.appointment_id;
+    newestSeen=event?.appointment_id||'empty';
+    noticeState=data;
+    const badge=shell.querySelector('.notice-count');
+    if(badge){badge.hidden=!data.unread;badge.textContent=data.unread;}
+    if(isNew){
+      notify('Nuova prenotazione · '+event.service_name);
+      if(!dialog.open&&['home','notifications'].includes(state.section))refresh({quiet:true});
+    }
+  }catch(e){if(e.status===401){noticeState=null;newestSeen=null;}}
+  finally{noticePending=false;}
+}
+window.setInterval(loadNoticeBadge,8000);
+document.addEventListener('visibilitychange',loadNoticeBadge);
+async function togglePush(enable){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))
+    throw Error('Apri il gestionale in un browser compatibile.');
+  if(enable&&Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')
+    throw Error('Permesso non concesso. Controlla le impostazioni del browser.');
+  const registration=await navigator.serviceWorker.register('/gestionale/sw.js');
+  const ready=await navigator.serviceWorker.ready;
+  if(ready.scope!==registration.scope)throw Error('Impossibile attivare il servizio notifiche.');
+  let sub=await registration.pushManager.getSubscription();
+  if(enable) {
+    const key=currentData.publicPushKey;
+    const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),c=>c.charCodeAt(0));
+    if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+    await api('notifications',{}, {action:'push-on',...sub.toJSON()});
+    return 'Notifiche attive su questo dispositivo.';
+  }
+  if(sub){
+    await api('notifications',{}, {action:'push-off',endpoint:sub.endpoint});
+    await sub.unsubscribe();
+  }
+  return 'Notifiche disattivate su questo dispositivo.';
+}
+
+async function refresh({quiet=false,focus=false}={}) {
   if(!me)return;
   const tick=++request;
   const {section,id,page,filters}=state;
   const params={...filters,page,...(id&&{id})};
   const screens={
     home:['overview',renderHome],agenda:['agenda',renderAgenda],leads:['leads',renderLeads],clients:['clients',renderClients],
-    job:['job',renderJob],lead:['lead-detail',renderLead],client:['client-detail',renderClient],invoice:['invoice-detail',renderInvoice]
+    notifications:['notifications',renderNotifications],job:['job',renderJob],lead:['lead-detail',renderLead],client:['client-detail',renderClient],invoice:['invoice-detail',renderInvoice]
   };
-  currentData=null;
-  shell.innerHTML=frame('<p class="empty" role="status">Caricamento…</p>');
+  if(!quiet){
+    currentData=null;
+    shell.innerHTML=frame('<p class="empty" role="status">Caricamento…</p>');repaintTheme();
+  }
   try {
     let html;
     if(section==='billing'){
@@ -243,15 +329,18 @@ async function refresh() {
       const [op,render]=screens[section];
       const data=await api(op,params);
       if(tick!==request)return;
-      currentData=data;html=render(data);
+      currentData=data;if(section==='notifications')noticeState=data;html=render(data);
     }
-    shell.innerHTML=frame(html);
-  }catch(e){if(tick===request&&me)shell.innerHTML=frame('<p class="error" role="alert">'+esc(e.message)+'</p><div class="form">'+button('Riprova','refresh')+link('Panoramica','#home')+'</div>');}
+    if(dialog.open&&quiet)return;
+    shell.innerHTML=frame(html);repaintTheme();
+    if(focus)document.querySelector('#content')?.focus({preventScroll:true});
+  }catch(e){if(tick===request&&me&&!quiet){shell.innerHTML=frame('<p class="error" role="alert">'+esc(e.message)+'</p><div class="form">'+button('Riprova','refresh')+link('Panoramica','#home')+'</div>');repaintTheme();}}
 }
 function route() {
   state={...getRoute(),page:1,filters:{}};
   if(dialog.open)dialog.close();
-  refresh();
+  refresh({focus:true});
+  loadNoticeBadge();
 }
 document.querySelector('.skip').addEventListener('click',e=>{ const main=document.querySelector('#content'); if(main){e.preventDefault();main.focus();} });
 window.addEventListener('hashchange',()=>{if(me){route();window.scrollTo(0,0);}});
@@ -328,6 +417,13 @@ function show(actionName) {
   const d=currentData;
   if(!d)return;
   const [name,id]=actionName.split('/');
+  if(name==='telegram-on')formModal('Collega Telegram',
+    field('Token del bot','token','',{type:'password',required:true,autocomplete:'off'})
+    +field('ID numerico della chat','chat','',{required:true,max:22}),
+    data=>api('notifications',{}, {action:'telegram-on',...data}),
+    {notice:'Usa il token di un bot dedicato. Premi Avvia nella chat del bot prima di collegarla.'});
+  if(name==='telegram-off')confirmModal('Scollega Telegram','Gli avvisi in app restano attivi.',
+    ()=>api('notifications',{}, {action:'telegram-off'}),'Scollega');
   if(name==='book'){
     if(state.section==='lead')scheduleForm({c:{name:d.lead.customer_name,phone:d.lead.phone,email:d.lead.email},leadId:d.lead.id});
     else if(state.section==='client')scheduleForm({c:d.client});
@@ -395,8 +491,18 @@ shell.addEventListener('click',async e=>{
   const btn=e.target.closest('button[data-action]');
   if(!btn)return;
   const k=btn.dataset.action;
-  if(k==='logout'){
-    try{await api('logout',{},{});me=null;login();}catch(e){notify(e.message);}
+  if(['notice-read','push-on','push-off','telegram-test'].includes(k)){
+    btn.disabled=true;
+    try{
+      const message=k==='push-on'||k==='push-off'
+        ?await togglePush(k==='push-on')
+        :await api('notifications',{}, {action:k==='notice-read'?'read':k}).then(()=>
+          k==='notice-read'?'Notifiche segnate come lette.':'Messaggio accettato da Telegram.');
+      notify(message);await refresh({quiet:true});
+    }catch(error){notify(error.message);}
+    finally{btn.disabled=false;}
+  }else if(k==='logout'){
+    try{await api('logout',{},{});me=null;noticeState=null;newestSeen=null;login();}catch(e){notify(e.message);}
   }else if(k==='prev'||k==='next'){state.page+=k==='prev'?-1:1;refresh();}
   else if(k==='refresh')refresh();
   else show(k);

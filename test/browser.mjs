@@ -43,7 +43,7 @@ try {
   await page.getByRole('button',{name:'Avanti',exact:true}).click();
   await page.getByRole('button',{name:'Conferma prenotazione'}).click();
   await page.getByRole('heading',{name:'Prenotazione confermata!'}).waitFor();
-  assert.ok((await page.getByRole('link',{name:'Aggiungi al mio calendario'}).getAttribute('href')).includes('dates='));
+  await page.getByText('La prova è visibile', {exact:false}).waitFor();
   console.log('✓ Prenotazione web e riferimento salvato');
 
   await page.goto(origin+external('leads'));
@@ -64,6 +64,20 @@ try {
   await page.getByLabel('Email (facoltativa)').fill('prova@example.test');
   await page.getByRole('button',{name:'Salva',exact:true}).click();
   await page.getByText('prova@example.test').waitFor();
+
+  await page.getByRole('link',{name:/Notifiche/}).click();
+  await page.getByRole('heading',{name:'Notifiche',exact:true}).waitFor();
+  await page.getByRole('link',{name:'Riparazione foratura',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Segna come lette'}).click();
+  await page.getByRole('button',{name:'Segna come lette'}).waitFor({state:'detached'});
+  const themeSwitch=page.getByRole('button',{name:'Passa al tema scuro'});
+  await themeSwitch.click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.reload();
+  await page.getByRole('heading',{name:'Notifiche',exact:true}).waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.getByRole('button',{name:'Passa al tema chiaro'}).click();
+  console.log('✓ Notifica in app, lettura e tema condiviso');
   console.log('✓ Richiamo, storico lavoro, scheda cliente e veicolo');
 
   const slots=await (await direct('slots&service=nuove')).json();

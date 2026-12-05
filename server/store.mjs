@@ -43,6 +43,13 @@ export function productionStore() {
       if (opt.order) q.set('order',opt.order);
       return rest(table+'?'+q,token);
     },
+    save: (table,key,data) => rest(table+'?on_conflict='+key,null,{
+      method:'POST',body:JSON.stringify(data),headers:{Prefer:'resolution=merge-duplicates,return=minimal'}
+    }),
+    remove: (table,filters) => {
+      const q = new URLSearchParams(filters.map(([field,value])=>[field,'eq.'+value]));
+      return rest(table+'?'+q,null,{method:'DELETE',headers:{Prefer:'return=minimal'}});
+    },
     insert: (table,data) => rest(table,null,{method:'POST',body:JSON.stringify(data),headers:{Prefer:'return=minimal'}}),
     update: (table,id,data) => rest(table+'?invoice_id=eq.'+id,null,{method:'PATCH',body:JSON.stringify(data),headers:{Prefer:'return=minimal'}}),
   };
@@ -55,7 +62,7 @@ export function localStore(db, demoQuery, actor, sessions) {
       const vals=Object.values(args);
       const params=Object.entries(args).map(([k],i)=> k+' => $'+(i+1)).join(',');
       const rows=await query(token,'select to_jsonb(x) as value from public.'+fn+'('+params+') x',vals);
-      return fn==='dpm_slots' ? rows.map(r=>r.value) : rows[0]?.value;
+      return ['dpm_slots','dpm_sim_slots'].includes(fn) ? rows.map(r=>r.value) : rows[0]?.value;
     },
     select: (table,token,filters=[],opt={}) => {
       const vals=[];
@@ -71,6 +78,14 @@ export function localStore(db, demoQuery, actor, sessions) {
         +' limit '+(opt.limit ?? 26)+' offset '+(opt.offset ?? 0);
       return query(token,sql,vals);
     },
+    save: (table,key,data) => {
+      const fields=Object.keys(data);
+      return query(null,'insert into public.'+table+' ('+fields.join(',')+') values ('
+        +fields.map((_,i)=>'$'+(i+1)).join(',')+') on conflict ('+key+') do update set '
+        +fields.filter(f=>f!==key).map(f=>f+'=excluded.'+f).join(','),Object.values(data));
+    },
+    remove: (table,filters) => query(null,'delete from public.'+table+' where '
+      +filters.map(([field],i)=>field+'=$'+(i+1)).join(' and '),filters.map(([,value])=>value)),
     insert: (table,data) => query(null,'insert into public.'+table+' ('+Object.keys(data).join(',')+') values ('
       +Object.values(data).map((_,i)=>'$'+(i+1)).join(',')+')',Object.values(data)),
     update: (table,id,data) => query(null,'update public.'+table+' set '

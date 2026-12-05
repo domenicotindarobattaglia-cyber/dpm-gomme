@@ -115,3 +115,19 @@ test('normalizzazione lato server, campi extra e valori non validi',()=>{
   assert.throws(()=>validAction('booking',fixture({day:'2026-02-31',minute:480})),{status:400});
   assert.throws(()=>validAction('payment',{id:randomUUID(),amountCents:0,method:'carta'}),{status:400});
 });
+
+test('simulazione 09–19:30 anche la domenica, avviso unico e visibile solo allo staff',async()=>{
+  const simulated=await store.rpc('dpm_sim_slots',{p_service:'foratura',p_web:true});
+  assert.ok(simulated.some(s=>new Date(s.day+'T12:00Z').getUTCDay()===0&&s.minute===540));
+  assert.ok(simulated.every(s=>s.minute>=540&&s.minute<=1140));
+  const slot=simulated.find(s=>s.day>today()&&s.minute===1140);
+  const data=fixture({service:'foratura',day:slot.day,minute:slot.minute,phone:'+393330000777'});
+  const book=()=>store.rpc('dpm_sim_book',{p_data:data,p_web:true});
+  const result=await book();
+  assert.deepEqual(await book(),result);
+  const read=(who)=>demoQuery(db,who,'select appointment_id from public.dpm_notifications where appointment_id=$1',[result.id]);
+  assert.equal((await read(actor)).length,1);
+  assert.equal((await read(stranger)).length,0);
+  assert.equal((await store.rpc('dpm_claim_notification',{p_id:result.id})).appointment_id,result.id);
+  assert.equal(await store.rpc('dpm_claim_notification',{p_id:result.id}),null);
+});
