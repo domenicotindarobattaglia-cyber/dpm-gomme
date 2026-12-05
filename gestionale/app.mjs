@@ -140,7 +140,7 @@ function renderHome(d){
     ['Incassato nel mese',cash(money.received),'Pagamenti registrati','euro'],
     ['Clienti in archivio',money.customers,'Anagrafiche uniche per telefono','users'],
   ];
-  return heading('Panoramica officina',dateLabel(me.today,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),button('Nuovo lead','lead-new')+button('+ Prenota','book','primary'))
+  return heading('Panoramica officina',dateLabel(me.today,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),button('Nuovo cliente','lead-new')+button('+ Prenota','book','primary'))
     +'<div class="metrics">'+metrics.map(a=>metric(...a)).join('')+'</div><div class="split">'
     +'<div class="stack">'+panel('Appuntamenti di oggi',d.agenda.length?d.agenda.map(j=>jobRow(j)).join(''):empty('Nessun appuntamento in agenda oggi.'),link('Apri agenda','#agenda','small'))
     +panel('Prossimi appuntamenti',d.upcoming.length?d.upcoming.map(j=>jobRow(j,true)).join(''):empty('Nessuna prenotazione futura.'))+'</div>'
@@ -156,14 +156,14 @@ function renderAgenda(d) {
 }
 function renderLeads(d) {
   const f=state.filters;
-  return heading('Richiami e lead','Cosa ha chiesto ogni cliente, chi è già stato sentito e quando richiamarlo.',button('+ Nuovo lead','lead-new','primary'))
+  return heading('Richiami e richieste','Cosa ha chiesto ogni cliente, chi è già stato sentito e quando richiamarlo.',button('+ Nuovo cliente','lead-new','primary'))
     +'<form class="toolbar" data-filter>'+select('Mostra','status',[['due','Da contattare / richiamare'],['all','Tutti'], ...['new','follow_up','contacted','closed'].map(k=>[k,statusNames[k]])],f.status||'due')
     +'<button class="btn" type="submit">Applica</button></form>'
-    +panel('Coda contatti',d.items.length?d.items.map(leadRow).join(''):empty('Nessun lead in questo stato.'))+pager(d);
+    +panel('Coda contatti',d.items.length?d.items.map(leadRow).join(''):empty('Nessuna richiesta in questo stato.'))+pager(d);
 }
 function renderClients(d) {
   const f=state.filters;
-  return heading('Clienti e veicoli','Anagrafiche, targhe e storico di richieste, lavori e fatture.',button('+ Nuovo lead','lead-new','primary'))
+  return heading('Clienti e veicoli','Anagrafiche, targhe e storico di richieste, lavori e fatture.',button('+ Nuovo cliente','lead-new','primary'))
     +'<form class="toolbar" data-filter>'+select('Cerca per','field',[['name','Nome'],['phone','Telefono']],f.field||'name')+field('Cerca cliente','q',f.q||'',{max:100})
     +'<button class="btn" type="submit">Cerca</button></form>'
     +panel('Archivio clienti',d.items.length?d.items.map(c=>row(c.name,c.phone,c.email?'Email presente':'','#client/'+c.id)).join(''):empty('Nessun cliente corrisponde alla ricerca.'))+pager(d);
@@ -225,7 +225,7 @@ function renderClient(d) {
     +panel('Veicoli',d.vehicles.items.length?d.vehicles.items.map(v=>row(v.plate,[v.model,v.tyre_size].filter(Boolean).join(' · ')||'Dettagli non inseriti',
       button('Modifica','vehicle/'+v.id,'small'))).join(''):empty('Nessun veicolo registrato.'))+'</div>'
     +'<div class="stack">'+panel('Storico interventi',d.appointments.items.length?d.appointments.items.map(j=>jobRow(j,true)).join(''):empty('Nessun appuntamento.'))
-    +panel('Richieste',d.leads.items.length?d.leads.items.map(leadRow).join(''):empty('Nessun lead.'))
+    +panel('Richieste',d.leads.items.length?d.leads.items.map(leadRow).join(''):empty('Nessuna richiesta.'))
     +panel('Fatture',d.invoices.items.length?d.invoices.items.map(invoiceRow).join(''):empty('Nessuna fattura.'))+'</div></div>'
     +pager(anyMore(d.vehicles,d.appointments,d.leads,d.invoices));
 }
@@ -592,10 +592,10 @@ function show(actionName) {
     else scheduleForm();
   }
   if(name==='move')scheduleForm({job:d.job});
-  if(name==='lead-new')formModal('Nuova richiesta',ident()+field('Cosa cerca il cliente?','subject','',{required:true,max:180})
+  if(name==='lead-new')formModal('Nuovo cliente',ident()+field('Cosa cerca il cliente?','subject','',{required:true,max:180})
     +select('Canale','source',[['telefono','Telefono'],['whatsapp','WhatsApp'],['officina','In officina']],'telefono')
     +field('Note','notes','',{type:'textarea'}),async data=>{
-      const r=await action('lead',data);return {href:'#lead/'+r.id,message:'Lead aggiunto alla coda dei richiami.'};
+      const r=await action('lead',data);return {href:'#lead/'+r.id,message:'Cliente aggiunto ai richiami.'};
     });
   if(name==='block')formModal('Blocca un orario',field('Dalle','from','',{type:'datetime-local',required:true})
     +field('Alle','to','',{type:'datetime-local',required:true})+field('Motivo','notes','',{type:'textarea',required:true}),
@@ -604,7 +604,7 @@ function show(actionName) {
   if(name==='contact')formModal('Registra contatto',
     select('Canale','channel',[['telefono','Telefono'],['whatsapp','WhatsApp'],['email','Email'],['officina','In officina']],'telefono')
     +field('Esito della conversazione','outcome','',{type:'textarea',required:true})
-    +select('Prossima azione','status',[['contacted','Segna come contattato'],['follow_up','Programma un richiamo'],['closed','Chiudi lead']],'contacted')
+    +select('Prossima azione','status',[['contacted','Segna come contattato'],['follow_up','Programma un richiamo'],['closed','Chiudi richiesta']],'contacted')
     +'<div id="follow-up" hidden>'+field('Data e ora del richiamo','followUpAt','',{type:'datetime-local'})+'</div>',
     data=>action('contact',{id:d.lead.id,...data}),{init:form=>{
       const update=()=>{const yes=form.elements.status.value==='follow_up';
