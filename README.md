@@ -63,6 +63,14 @@ Per struttura, limiti e verifica, vedi [analisi del calendario](docs/ANALISI.md)
 
 ## Simulazione e notifiche
 
-Su una Preview Vercel con Deployment Protection attiva, `DPM_SIMULATION=1` apre il calendario di prova tutti i giorni dalle 9:00 alle 19:30, rispettando la durata di ciascun servizio. Il pulsante di conferma inserisce la prenotazione, il lead e l'avviso nel Supabase collegato alla Preview. Durante il collaudo usa solo dati inventati.
+Su una Preview Vercel con Deployment Protection attiva, `DPM_SIMULATION=1` apre il calendario di prova tutti i giorni dalle 9:00 alle 19:30, rispettando la durata di ciascun servizio. Il pulsante di conferma inserisce la prenotazione, la richiesta e l'avviso nel Supabase di prova. Durante il collaudo usa solo dati inventati.
+
+Il dominio della demo è `https://dpm-com.vercel.app`, con il gestionale su `/gestionale/`. Per aggiornare la demo da una checkout collegata al progetto Vercel `dpm-gomme`, crea una Preview con l’origine fissa e, dopo il build, assegna a quella Preview lo stesso dominio.
+
+```sh
+vercel deploy --yes --environment preview --scope maurogallone3b-8458s-projects \
+  --env DPM_ORIGIN=https://dpm-com.vercel.app
+vercel alias set <deployment-url> dpm-com.vercel.app --scope maurogallone3b-8458s-projects
+```
 
 La campanella del gestionale mostra le nuove prenotazioni. Con le chiavi VAPID configurate, l'operatore può attivare gli avvisi sul proprio browser. Su iPhone e iPad aggiunge prima il gestionale alla schermata Home. Nella stessa schermata può associare un bot Telegram dedicato e inviare una notifica di prova. Il token del bot viene cifrato nel database.
