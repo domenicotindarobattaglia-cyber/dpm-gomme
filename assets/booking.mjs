@@ -177,9 +177,9 @@ function validate(){
 }
 app.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled)return;
-  if(b.dataset.s){S.svc=b.dataset.s;S.day=null;S.time=null;requestId=null;stateMessage='';render();return}
-  if(b.dataset.d){S.day=+b.dataset.d;S.time=null;requestId=null;stateMessage='';render();return}
-  if(b.dataset.t){S.time=+b.dataset.t;requestId=null;stateMessage='';render();return}
+  if(b.dataset.s){S.svc=b.dataset.s;S.day=null;S.time=null;requestId=null;stateMessage='';render();app.querySelector('.opt.sel')?.focus({preventScroll:true});return}
+  if(b.dataset.d){S.day=+b.dataset.d;S.time=null;requestId=null;stateMessage='';render();app.querySelector('.day.sel')?.focus({preventScroll:true});return}
+  if(b.dataset.t){S.time=+b.dataset.t;requestId=null;stateMessage='';render();app.querySelector('.slot.sel')?.focus({preventScroll:true});return}
   if(b.id==='back'){if(S.step===3)readForm();if(S.step===4)removeChallenge();S.step--;render();focusStep();return}
   if(b.id==='retry-slots'){loadSlots();return}
   if(b.id==='services'){S.step=1;render();return}

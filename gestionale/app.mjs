@@ -241,6 +241,28 @@ function agendaGroups(items) {
     return '<h3 class="agenda-day">'+esc(dateLabel(job.starts_at,{weekday:'long',day:'numeric',month:'long'}))+'</h3>'+jobRow(job);
   }).join('');
 }
+const foregroundKey='dpm-foreground-notifications';
+function foregroundAlerts() {
+  try{return localStorage.getItem(foregroundKey)==='1';}catch{return false;}
+}
+function setForegroundAlerts(enabled) {
+  try{
+    if(enabled)localStorage.setItem(foregroundKey,'1');
+    else localStorage.removeItem(foregroundKey);
+  }catch{}
+}
+async function showForegroundAlert(event) {
+  if(!foregroundAlerts()||!('Notification' in window)||Notification.permission!=='granted')return;
+  const title='Nuova prenotazione';
+  const options={body:event.service_name+' · '+dateTime(event.starts_at),tag:'dpm-'+event.appointment_id,
+    icon:'/assets/app-icon-192.png',data:{target:'/gestionale/#job/'+event.appointment_id}};
+  try{
+    const registration=await navigator.serviceWorker?.getRegistration('/gestionale/');
+    if(registration?.active){await registration.showNotification(title,options);return;}
+    const alert=new Notification(title,options);
+    alert.onclick=()=>{window.focus();location.hash='#job/'+event.appointment_id;alert.close();};
+  }catch{}
+}
 function renderNotifications(d) {
   const hasPush='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
   const blocked=hasPush&&Notification.permission==='denied';
@@ -257,7 +279,9 @@ function renderNotifications(d) {
     '#job/'+e.appointment_id)).join(''):empty('Non ci sono ancora notifiche.');
   return heading('Notifiche','Apri un avviso per vedere il relativo appuntamento.',d.unread?button('Segna come lette','notice-read'):'')
     +'<div class="split">'+panel('Nuove prenotazioni',notifications)+'<div class="stack">'
-    +panel('Notifiche sul dispositivo','<p class="notes muted">Ricevi un avviso anche con il gestionale chiuso. Dispositivi associati: '+d.devices+'.</p>'+delivery)
+    +panel('Notifiche sul dispositivo','<p class="notes muted">'+(foregroundAlerts()
+      ?'Su questo browser gli avvisi sono attivi mentre il gestionale è aperto.'
+      :'Con Web Push attivo ricevi avvisi anche con il gestionale chiuso.')+' Dispositivi associati: '+d.devices+'.</p>'+delivery)
     +panel('Telegram',botActions)+'</div></div>';
 }
 async function loadNoticeBadge() {
@@ -275,6 +299,7 @@ async function loadNoticeBadge() {
     if(badge){badge.hidden=!data.unread;badge.textContent=data.unread;}
     if(isNew){
       notify('Nuova prenotazione · '+event.service_name);
+      void showForegroundAlert(event);
       if(!dialog.open&&['home','notifications'].includes(state.section))refresh({quiet:true});
     }
   }catch(e){if(e.status===401){noticeState=null;newestSeen=null;}}
@@ -285,25 +310,41 @@ document.addEventListener('visibilitychange',loadNoticeBadge);
 async function togglePush(enable){
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))
     throw Error('Apri il gestionale in un browser compatibile.');
-  if(enable&&Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')
+  if(!enable) {
+    setForegroundAlerts(false);
+    const registration=await navigator.serviceWorker.getRegistration('/gestionale/');
+    const sub=await registration?.pushManager.getSubscription();
+    if(sub){
+      await api('notifications',{}, {action:'push-off',endpoint:sub.endpoint});
+      await sub.unsubscribe();
+    }
+    return 'Notifiche disattivate su questo dispositivo.';
+  }
+  if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')
     throw Error('Permesso non concesso. Controlla le impostazioni del browser.');
-  const registration=await navigator.serviceWorker.register('/gestionale/sw.js');
-  const ready=await navigator.serviceWorker.ready;
-  if(ready.scope!==registration.scope)throw Error('Impossibile attivare il servizio notifiche.');
-  let sub=await registration.pushManager.getSubscription();
-  if(enable) {
+  let subscription;
+  try {
+    const registration=await navigator.serviceWorker.register('/gestionale/sw.js');
+    const ready=await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise(resolve=>setTimeout(()=>resolve(null),5000))
+    ]);
+    if(!ready||ready.scope!==registration.scope)throw Error('Servizio notifiche non disponibile.');
+    subscription=await registration.pushManager.getSubscription();
     const key=currentData.publicPushKey;
-    const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),c=>c.charCodeAt(0));
-    if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
-    await api('notifications',{}, {action:'push-on',...sub.toJSON()});
-    return 'Notifiche attive su questo dispositivo.';
+    if(!subscription){
+      const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),c=>c.charCodeAt(0));
+      subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+    }
+  } catch {
+    setForegroundAlerts(true);
+    return 'Avvisi attivi mentre il gestionale è aperto.';
   }
-  if(sub){
-    await api('notifications',{}, {action:'push-off',endpoint:sub.endpoint});
-    await sub.unsubscribe();
-  }
-  return 'Notifiche disattivate su questo dispositivo.';
+  await api('notifications',{}, {action:'push-on',...subscription.toJSON()});
+  setForegroundAlerts(false);
+  return 'Notifiche attive su questo dispositivo.';
 }
+
 
 async function refresh({quiet=false,focus=false}={}) {
   if(!me)return;
