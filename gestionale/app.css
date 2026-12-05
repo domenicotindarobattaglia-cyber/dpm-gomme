@@ -172,6 +172,10 @@ dialog::backdrop{background:#191a1baa}
 .field input[type=date],.field input[type=datetime-local],.field select{min-width:0}
 .btn,.row-right{overflow-wrap:anywhere}
 dialog{overflow:auto;overscroll-behavior:contain}
+.invoice-line{min-width:0;margin-inline:0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.invoice-line legend{padding-inline:6px;font-weight:700}
+.invoice-remove{align-self:end}
+.invoice-totals{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-weight:700}
 @media(max-width:620px){
   .nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
   .nav a,.footlink{min-height:44px;white-space:normal;line-height:1.15}

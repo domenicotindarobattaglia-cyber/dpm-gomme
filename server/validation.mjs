@@ -1,4 +1,5 @@
 import { HttpError } from './store.mjs';
+import { invoiceRates, invoiceTotals } from '../assets/invoice.mjs';
 const dateFormat = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
 export const today = () => dateFormat.format(new Date());
 export function addDays(day,n) {
@@ -49,6 +50,38 @@ export function phone(v) {
   return s;
 }
 export function service(v) { return one(v,['cambio','nuove','foratura','equil','conv','deposito'],'il servizio'); }
+export function invoiceDraft(b) {
+  if(!Array.isArray(b.items)||b.items.length<1||b.items.length>12) bad('le righe della fattura');
+  const items=b.items.map(item=>{
+    if(!item||typeof item!=='object') bad('la riga della fattura');
+    return {
+      description:str(item.description,2,160,'la descrizione della riga'),
+      quantity:number(item.quantity,1,999,'la quantità'),
+      unitCents:number(item.unitCents,1,10000000,'il prezzo unitario'),
+      rate:one(item.rate,invoiceRates,'l’aliquota IVA')
+    };
+  });
+  const totals=invoiceTotals(items);
+  if(totals.gross>10000000) bad('il totale della fattura (massimo 100.000 €)');
+  const customer=str(b.customer,2,120,'il nome o la ragione sociale');
+  const vat=str(b.vat,0,13,'la partita IVA').toUpperCase().replace(/^IT/,'');
+  const taxCode=str(b.taxCode,0,16,'il codice fiscale').toUpperCase();
+  const zip=str(b.zip,0,5,'il CAP');
+  const province=str(b.province,0,2,'la provincia').toUpperCase();
+  const recipientCode=str(b.recipientCode,0,7,'il codice destinatario').toUpperCase();
+  if(vat&&!/^\d{11}$/.test(vat)) bad('la partita IVA');
+  if(taxCode&&!/^(?:[A-Z0-9]{16}|\d{11})$/.test(taxCode)) bad('il codice fiscale');
+  if(zip&&!/^\d{5}$/.test(zip)) bad('il CAP');
+  if(province&&!/^[A-Z]{2}$/.test(province)) bad('la provincia');
+  if(recipientCode&&!/^[A-Z0-9]{7}$/.test(recipientCode)) bad('il codice destinatario');
+  return {
+    customer, vat, taxCode, zip, province, recipientCode, items, totals,
+    day:date(b.day),
+    address:str(b.address,0,160,'l’indirizzo'),
+    city:str(b.city,0,100,'il comune'),
+    pec:email(b.pec), email:email(b.email)
+  };
+}
 function localDateTime(v) {
   if(typeof v!=='string'||!/^20\d\d-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) bad('data e ora');
   date(v.slice(0,10)); return v;

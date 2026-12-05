@@ -1,3 +1,5 @@
+import { invoiceRates, invoiceTotals } from '/assets/invoice.mjs';
+
 const shell=document.querySelector('#shell'), dialog=document.querySelector('#dialog'), toast=document.querySelector('#toast');
 const TZ='Europe/Rome';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -86,10 +88,10 @@ function notify(text) {
 function getRoute() {
   const [section,id]=location.hash.slice(1).split('/');
   if(section==='notifications'||sections.some(n=>n[0]===section)) return {section,id:null};
-  if(['job','lead','client','invoice'].includes(section)&&/^[a-f0-9-]{36}$/i.test(id||'')) return {section,id};
+  if(['job','lead','client','invoice','invoice-draft'].includes(section)&&/^[a-f0-9-]{36}$/i.test(id||'')) return {section,id};
   return {section:'home',id:null};
 }
-const parent={job:'agenda',lead:'leads',client:'clients',invoice:'billing'};
+const parent={job:'agenda',lead:'leads',client:'clients',invoice:'billing','invoice-draft':'billing'};
 function frame(content) {
   const active=parent[state.section]||state.section;
   return '<div class="frame"><aside class="side">'+brand()+'<p class="navlabel">GESTIONE OFFICINA</p><nav class="nav" aria-label="Gestionale">'
@@ -167,14 +169,17 @@ function renderClients(d) {
     +panel('Archivio clienti',d.items.length?d.items.map(c=>row(c.name,c.phone,c.email?'Email presente':'','#client/'+c.id)).join(''):empty('Nessun cliente corrisponde alla ricerca.'))+pager(d);
 }
 function renderBilling(d) {
-  const {overview:o,invoices:f,unpaid:u}=d;
-  return heading('Incassi e fatture','Controlla i lavori chiusi, gli incassi effettivi e i documenti emessi fuori dal gestionale.')
+  const {overview:o,invoices:f,unpaid:u,drafts}=d;
+  return heading('Incassi e fatture','Prepara le fatture e controlla gli incassi dell’officina.',button('+ Nuova fattura','draft-new','primary'))
     +'<form class="toolbar" data-filter>'+field('Dal','from',o.from,{type:'date',required:true})+field('Al','to',o.to,{type:'date',required:true})
     +'<button class="btn" type="submit">Applica</button></form><div class="metrics">'
     +moneyFields.map(([key,label,sub,icon],i)=>metric(label,cash(o.stats[key]),sub,icon,i===1)).join('')+'</div>'
-    +'<div class="split">'+panel('Lavori da incassare',u.items.length?u.items.map(j=>row(j.service_name,j.customer_name+' · '+dateLabel(j.completed_at),cash(j.balance_cents),'#job/'+j.id)).join(''):empty('Nessun saldo aperto.'))
-    +panel('Archivio fatture',f.items.length?f.items.map(invoiceRow).join(''):empty('Per archiviare una fattura, apri un intervento completato.'),
-      '<span>Archivio completo</span>')+'</div>'+pager(anyMore(f,u));
+    +'<div class="split"><div class="stack">'+panel('Bozze e prove di invio',drafts.items.length?drafts.items.map(draft=>row(
+      draft.customer,(draft.simulated_at?'Invio simulato':'Bozza')+' · '+dateTime(draft.updated_at),cash(draft.gross),'#invoice-draft/'+draft.id
+    )).join(''):empty('Nessuna bozza. Usa «Nuova fattura» per iniziare.'))
+    +panel('Fatture emesse',f.items.length?f.items.map(invoiceRow).join(''):empty('Per archiviare una fattura già emessa, apri un intervento completato.'))
+    +'</div>'+panel('Lavori da incassare',u.items.length?u.items.map(j=>row(j.service_name,j.customer_name+' · '+dateLabel(j.completed_at),cash(j.balance_cents),'#job/'+j.id)).join(''):empty('Nessun saldo aperto.'))
+    +'</div>'+pager(anyMore(f,u,drafts));
 }
 function renderJob(d) {
   const j=d.job, block=j.kind==='block', done=j.status==='completed', pending=j.status==='confirmed', outstanding=j.total_cents-j.received_cents;
@@ -182,7 +187,8 @@ function renderJob(d) {
   const back='<a class="back" href="#agenda">← Agenda</a>';
   const buttons=(pending?button('Sposta','move')+(ready?button('Non presentato','no-show')+button('Completa lavoro','complete','primary'):''):'')
     +(['confirmed','blocked'].includes(j.status)?button('Annulla','cancel','danger'):'')
-    +(done?button('Registra fattura','invoice-new')+(outstanding>0?button('+ Incasso','payment','primary'):''):'');
+    +(done?button('Nuova fattura','draft-new','primary')+button('Registra fattura già emessa','invoice-new')
+      +(outstanding>0?button('+ Incasso','payment'):''):'');
   const contact=j.phone?'<div class="actions">'+link('Chiama','tel:'+j.phone,'small')
     +'<a class="btn small" href="https://wa.me/'+esc(j.phone.replace('+',''))+'" target="_blank" rel="noopener noreferrer">WhatsApp</a>'
     +link('Scheda cliente','#client/'+j.customer_id,'small')+'</div>':'';
@@ -235,6 +241,26 @@ function renderInvoice(d) {
       +link('Scheda cliente','#client/'+f.customer_id,'small')+'</div>')
     +'<p class="info">Questo archivio gestisce copie di fatture già emesse. Non emette fatture elettroniche e non trasmette documenti al Sistema di Interscambio.'
     +(!me.emailEnabled?' L’invio email non è configurato.':!recipient?' Aggiungi prima l’email alla scheda cliente.':'')+'</p></div>';
+}
+
+function renderInvoiceDraft(draft) {
+  const {data:d,simulated_at,appointment_id}=draft;
+  const actions=simulated_at?'':button('Modifica bozza','draft-edit')
+    +(me.simulation?button('Simula invio','draft-simulate','primary')
+      :'<a class="btn primary" href="https://ivaservizi.agenziaentrate.gov.it/portale/" target="_blank" rel="noopener noreferrer">Apri Fatture e Corrispettivi</a>');
+  return '<a class="back" href="#billing">← Incassi e fatture</a>'
+    +heading(simulated_at?'Invio simulato':'Bozza fattura',d.customer,actions)
+    +(simulated_at?'<p class="info">Prova completata il '+esc(dateTime(simulated_at))+'. Il documento è rimasto nel gestionale demo.</p>'
+      :me.simulation?'<p class="info">La simulazione registra un esito di prova. Usa dati fittizi.</p>'
+        :'<p class="info">Per emettere la fattura, riporta questi dati nel tuo software di fatturazione o su Fatture e Corrispettivi.</p>')
+    +'<div class="split">'+panel('Intestatario',detail([
+      ['Nome o ragione sociale',d.customer],['Codice fiscale',d.taxCode],['Partita IVA',d.vat],['Indirizzo',d.address],
+      ['Comune', [d.zip,d.city,d.province].filter(Boolean).join(' ')],['Codice destinatario',d.recipientCode],['PEC',d.pec],['Email di cortesia',d.email]
+    ])+(appointment_id?'<div class="actions">'+link('Apri intervento','#job/'+appointment_id,'small')+'</div>':''))
+    +panel('Riepilogo fattura',detail([['Data documento',dateLabel(d.day,{day:'numeric',month:'short',year:'numeric'})],
+      ['Imponibile',cash(d.totals.net)],['IVA',cash(d.totals.tax)],['Totale lordo',cash(d.totals.gross)]])
+      +d.items.map(item=>row(item.description,item.quantity+' × '+cash(item.unitCents)+' · IVA '+item.rate+'%',cash(item.quantity*item.unitCents))).join(''))
+    +'</div>';
 }
 
 
@@ -359,7 +385,8 @@ async function refresh({quiet=false,focus=false}={}) {
   const params={...filters,page,...(id&&{id})};
   const screens={
     home:['overview',renderHome],agenda:['agenda',renderAgenda],leads:['leads',renderLeads],clients:['clients',renderClients],
-    notifications:['notifications',renderNotifications],job:['job',renderJob],lead:['lead-detail',renderLead],client:['client-detail',renderClient],invoice:['invoice-detail',renderInvoice]
+    notifications:['notifications',renderNotifications],job:['job',renderJob],lead:['lead-detail',renderLead],client:['client-detail',renderClient],
+    invoice:['invoice-detail',renderInvoice],'invoice-draft':['invoice-draft',renderInvoiceDraft]
   };
   if(!quiet){
     currentData=null;
@@ -368,9 +395,9 @@ async function refresh({quiet=false,focus=false}={}) {
   try {
     let html;
     if(section==='billing'){
-      const [overview,invoices,unpaid]=await Promise.all([api('overview',filters),api('invoices',{page}),api('unpaid',{page})]);
+      const [overview,invoices,unpaid,drafts]=await Promise.all([api('overview',filters),api('invoices',{page}),api('unpaid',{page}),api('invoice-drafts',{page})]);
       if(tick!==request)return;
-      currentData={overview,invoices,unpaid};
+      currentData={overview,invoices,unpaid,drafts};
       html=renderBilling(currentData);
     }else{
       const [op,render]=screens[section];
@@ -460,6 +487,94 @@ function confirmModal(title,notice,fn,label='Conferma'){
   formModal(title,'',fn,{notice,label});
 }
 
+function invoiceLine(item={}) {
+  const rates=[['','Scegli IVA'],...invoiceRates.map(rate=>[String(rate),rate+'%'])];
+  return '<fieldset class="invoice-line form"><legend>Voce fattura</legend>'
+    +field('Descrizione','description',item.description,{required:true,max:160})
+    +'<div class="grid2">'+field('Quantità','quantity',item.quantity||1,{type:'number',required:true,min:1,max:999})
+    +field('Prezzo unitario netto (€)','unit',item.unitCents==null?'':(item.unitCents/100).toFixed(2),{required:true,max:10})+'</div>'
+    +'<div class="grid2">'+select('Aliquota IVA','rate',rates,item.rate?String(item.rate):'',true)
+    +'<button type="button" class="btn small invoice-remove" data-remove-line>Rimuovi voce</button></div></fieldset>';
+}
+
+function readInvoiceLines(form) {
+  return [...form.querySelectorAll('.invoice-line')].map(line=>({
+    description:line.querySelector('[name=description]').value,
+    quantity:Number(line.querySelector('[name=quantity]').value),
+    unitCents:toCents(line.querySelector('[name=unit]').value),
+    rate:Number(line.querySelector('[name=rate]').value)
+  }));
+}
+
+function invoiceDraftForm({draft,job}={}) {
+  const data=draft?.data||{};
+  const items=data.items||[{description:job?.service_name||'',rate:me.simulation?22:null}];
+  formModal(draft?'Modifica bozza':'Nuova fattura',
+    field('Nome o ragione sociale','customer',data.customer||job?.customer_name,{required:true,max:120})
+    +'<div class="grid2">'+field('Codice fiscale','taxCode',data.taxCode,{max:16})
+    +field('Partita IVA','vat',data.vat,{max:13})+'</div>'
+    +field('Indirizzo','address',data.address,{max:160})
+    +'<div class="grid2">'+field('Comune','city',data.city,{max:100})+field('CAP','zip',data.zip,{max:5})+'</div>'
+    +'<div class="grid2">'+field('Provincia','province',data.province,{max:2})+field('Codice destinatario','recipientCode',data.recipientCode,{max:7})+'</div>'
+    +'<div class="grid2">'+field('PEC','pec',data.pec,{type:'email',max:254})+field('Email di cortesia','email',data.email||job?.email||'',{type:'email',max:254})+'</div>'
+    +field('Data documento','day',data.day||me.today,{type:'date',required:true})
+    +'<div data-invoice-lines>'+items.map(invoiceLine).join('')+'</div><div class="actions"><button type="button" class="btn small" data-add-line>+ Aggiungi voce</button>'
+    +(me.simulation&&!draft&&!job?'<button type="button" class="btn small" data-fill-demo>Compila dati di prova</button>':'')
+    +'</div><output class="invoice-totals" data-invoice-totals></output>',
+    async (fields,form)=>{
+      const {customer,day,taxCode,vat,address,city,zip,province,recipientCode,pec,email}=fields;
+      const result=await api('invoice-draft',{},{
+        customer,day,taxCode,vat,address,city,zip,province,recipientCode,pec,email,
+        id:draft?.id||form.dataset.operationId,jobId:draft?.appointment_id||job?.id||null,
+        revision:draft?.revision||0,items:readInvoiceLines(form)
+      });
+      return {href:'#invoice-draft/'+result.id,message:'Bozza salvata.'};
+    },{
+      label:'Salva bozza',
+      notice:job?'Intervento collegato · Totale registrato '+cash(job.total_cents)+'. Inserisci i prezzi unitari al netto dell’IVA.'
+        :me.simulation?'Usa dati fittizi. Puoi provare l’invio dopo aver salvato.':'Prepara i dati del cliente e le voci da riportare nel documento fiscale.',
+      init:form=>{
+        const lines=form.querySelector('[data-invoice-lines]');
+        const add=form.querySelector('[data-add-line]');
+        const output=form.querySelector('[data-invoice-totals]');
+        const update=()=>{
+          const items=readInvoiceLines(form);
+          const valid=items.filter(item=>item.quantity>0&&item.quantity<=999&&item.unitCents>0&&invoiceRates.includes(item.rate));
+          const {net,tax,gross}=invoiceTotals(valid);
+          output.textContent='Imponibile '+cash(net)+' · IVA '+cash(tax)+' · Totale '+cash(gross);
+          add.disabled=items.length>=12;
+          for(const remove of lines.querySelectorAll('[data-remove-line]')) remove.disabled=items.length===1;
+        };
+        form.addEventListener('input',update);
+        add.addEventListener('click',()=>{
+          lines.insertAdjacentHTML('beforeend',invoiceLine());
+          lines.lastElementChild.querySelector('input').focus();
+          update();
+        });
+        lines.addEventListener('click',e=>{
+          const remove=e.target.closest('[data-remove-line]');
+          if(!remove)return;
+          remove.closest('.invoice-line').remove();
+          add.focus();
+          update();
+        });
+        form.querySelector('[data-fill-demo]')?.addEventListener('click',()=>{
+          const example={customer:'Cliente Demo',taxCode:'RSSMRA80A01D542A',address:'Via della Prova 10',
+            city:'Fermo',zip:'63900',province:'FM',recipientCode:'0000000',email:'cliente@example.test'};
+          for(const [name,value] of Object.entries(example)) form.elements[name].value=value;
+          const line=lines.firstElementChild;
+          line.querySelector('[name=description]').value='Montaggio ed equilibratura pneumatici';
+          line.querySelector('[name=quantity]').value='1';
+          line.querySelector('[name=unit]').value='80';
+          line.querySelector('[name=rate]').value='22';
+          update();
+          form.elements.customer.focus();
+        });
+        update();
+      }
+    });
+}
+
 function show(actionName) {
   const d=currentData;
   if(!d)return;
@@ -516,6 +631,10 @@ function show(actionName) {
     data=>action('payment',{id:d.job.id,amountCents:cents(data.amount),method:data.method}),{label:'Registra incasso'});
   if(name==='void-payment')confirmModal('Stornare la registrazione?','L’importo uscirà dal totale incassato. Non è un rimborso al cliente.',
     ()=>action('void_payment',{id}),'Storna registrazione');
+  if(name==='draft-new')invoiceDraftForm({job:d.job});
+  if(name==='draft-edit')invoiceDraftForm({draft:d});
+  if(name==='draft-simulate')confirmModal('Simulare l’invio?','Verrà registrato un esito di prova nel gestionale demo.',
+    async()=>{await api('invoice-simulate',{}, {id:d.id,revision:d.revision});return {message:'Prova di invio completata.'};},'Conferma simulazione');
   if(name==='invoice-new')formModal('Registra fattura già emessa',field('Numero fattura','number','',{required:true,max:80})
     +field('Data emissione','day',me.today,{type:'date',required:true,max:me.today})
     +amountField('Totale lordo (€)',(d.job.total_cents/100).toFixed(2))+field('Note','notes','',{type:'textarea',max:600}),

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { dispatchAppointment, notificationFeed, notificationAction } from './notifications.mjs';
 import { HttpError, upstream } from './store.mjs';
-import { str, one, date, uuid, email, service, validAction, today, addDays, midnight } from './validation.mjs';
+import { str, one, date, uuid, email, service, validAction, today, addDays, midnight, invoiceDraft, number } from './validation.mjs';
 
 const env=process.env;
 const sessionCookie='dpm_session';
@@ -219,6 +219,38 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
       if(op==='invoices'&&method==='GET') {
         return send(200,pack(await s.select('dpm_billing',token,[],{...opt,order:'issued_on.desc,id.desc'})));
       }
+      if(op==='invoice-drafts'&&method==='GET') {
+        const result=pack(await s.select('dpm_invoice_drafts',null,[['simulation','eq',simulation]],{...opt,order:'updated_at.desc,id.desc'}));
+        return send(200,{...result,items:result.items.map(draft=>({
+          id:draft.id,customer:draft.data.customer,gross:draft.data.totals.gross,
+          updated_at:draft.updated_at,simulated_at:draft.simulated_at
+        }))});
+      }
+      if(op==='invoice-draft'&&method==='GET') {
+        return send(200,requireFound(await s.select('dpm_invoice_drafts',null,
+          [['id','eq',uuid(p.get('id'))],['simulation','eq',simulation]],{limit:1}).then(rows=>rows[0])));
+      }
+      if(op==='invoice-draft'&&method==='POST') {
+        const b=await jsonBody(req);
+        const result=await s.rpc('dpm_save_invoice_draft',{
+          p_id:uuid(b.id),p_job:b.jobId?uuid(b.jobId):null,p_simulation:simulation,
+          p_revision:number(b.revision,0,1000000,'la versione della bozza'),p_data:invoiceDraft(b)
+        });
+        return send(200,result);
+      }
+      if(op==='invoice-simulate'&&method==='POST') {
+        if(!simulation) throw new HttpError(403,'La simulazione è disponibile nell’anteprima di prova.');
+        const b=await jsonBody(req),id=uuid(b.id);
+        const existing=requireFound(await s.select('dpm_invoice_drafts',null,
+          [['id','eq',id],['simulation','eq',true]],{limit:1}).then(rows=>rows[0]));
+        const {vat,taxCode,address,zip,city,province}=existing.data;
+        if(!(vat||taxCode)||!address||!zip||!city||!province) {
+          throw new HttpError(400,'Completa i dati fiscali e l’indirizzo del cliente prima della prova.');
+        }
+        return send(200,await s.rpc('dpm_simulate_invoice_send',{
+          p_id:id,p_revision:number(b.revision,1,1000000,'la versione della bozza')
+        }));
+      }
       if(op==='invoice-detail'&&method==='GET') {
         const id=uuid(p.get('id'));
         const [invoice,file]=await Promise.all([lookup(s,'dpm_billing',token,'id',id),
@@ -274,6 +306,8 @@ export function makeHandler({store,demo=false,sessions,origin=env.DPM_ORIGIN,fet
         'PUSH_DEVICE_LIMIT':[409,'Hai raggiunto il limite di 10 dispositivi.'],
         'PUSH_DEVICE_OWNED':[409,'Questo browser è associato a un altro account.'],
         'PAYMENT_LIMIT':[409,'L’importo non è compatibile con il saldo dell’intervento.'],
+        'INVOICE_DRAFT_CHANGED':[409,'La bozza è cambiata. Chiudi il modulo e aggiorna la pagina.'],
+        'INVOICE_JOB_UNAVAILABLE':[409,'L’intervento collegato deve risultare completato.'],
         'CHECK_EMAIL':[409,'Verifica il precedente tentativo nel pannello del provider prima di inviare di nuovo.'],
         '23P01':[409,'L’orario si sovrappone a un altro impegno.'],
         '23505':[409,'Esiste già una registrazione con questi dati.'],

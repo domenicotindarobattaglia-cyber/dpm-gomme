@@ -22,6 +22,7 @@ const pages=new Map([
   ['/gestionale',['gestionale/index.html','text/html']],['/gestionale/',['gestionale/index.html','text/html']],
   ['/gestionale/app.css',['gestionale/app.css','text/css']],['/gestionale/app.mjs',['gestionale/app.mjs','text/javascript']],
   ['/assets/booking.mjs',['assets/booking.mjs','text/javascript']],
+  ['/assets/invoice.mjs',['assets/invoice.mjs','text/javascript']],
   ['/assets/dpm-logo.jpg',['assets/dpm-logo.jpg','image/jpeg']],
   ['/assets/theme.js',['assets/theme.js','text/javascript']],
   ['/assets/app-icon-192.png',['assets/app-icon-192.png','image/png']],

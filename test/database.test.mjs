@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { openDemo,demoQuery,actor,stranger } from '../server/demo-db.mjs';
-import { addDays,midnight,today,validAction } from '../server/validation.mjs';
+import { addDays,invoiceDraft,midnight,today,validAction } from '../server/validation.mjs';
 import { localStore } from '../server/store.mjs';
 
 let db,store;
@@ -107,6 +107,32 @@ test('invoker grants, account non abilitato, nessuna scrittura dal browser',asyn
   await assert.rejects(demoQuery(db,actor,"select * from public.dpm_slots('cambio')"),{code:'42501'});
   await assert.rejects(action('lead',{},stranger),{code:'42501'});
   await assert.rejects(db.transaction(async tx=>{await tx.exec('set local role anon');await tx.query('select * from public.dpm_customers');}),{code:'42501'});
+});
+
+test('bozze, revisione concorrente e simulazione idempotente fuori dal fatturato',async()=>{
+  const previous=await stats();
+  const data=invoiceDraft({customer:'Cliente Demo',day:today(),items:[
+    {description:'Valvola',quantity:1,unitCents:102,rate:22},
+    {description:'Valvola',quantity:1,unitCents:102,rate:22},
+    {description:'Pneumatico',quantity:2,unitCents:4000,rate:10}
+  ]});
+  assert.deepEqual(data.totals,{net:8204,tax:845,gross:9049});
+  const draft={p_id:randomUUID(),p_job:null,p_simulation:true,p_revision:0,p_data:data};
+  const doc=await store.rpc('dpm_save_invoice_draft',draft);
+  assert.equal(doc.revision,1);
+  assert.deepEqual(await store.rpc('dpm_save_invoice_draft',draft),doc);
+  const edit={...draft,p_revision:1,p_data:{...data,customer:'Nome rettificato'}};
+  assert.equal((await store.rpc('dpm_save_invoice_draft',edit)).revision,2);
+  await assert.rejects(store.rpc('dpm_save_invoice_draft',{...edit,p_data:data}),/INVOICE_DRAFT_CHANGED/);
+  await assert.rejects(store.rpc('dpm_simulate_invoice_send',{p_id:draft.p_id,p_revision:1}),/INVOICE_DRAFT_CHANGED/);
+  const submitted=await store.rpc('dpm_simulate_invoice_send',{p_id:draft.p_id,p_revision:2});
+  assert.ok(submitted.simulated_at);
+  assert.deepEqual(await store.rpc('dpm_simulate_invoice_send',{p_id:draft.p_id,p_revision:2}),submitted);
+  await assert.rejects(store.rpc('dpm_save_invoice_draft',{...edit,p_revision:2}),/INVOICE_DRAFT_CHANGED/);
+  await assert.rejects(demoQuery(db,actor,'select data from public.dpm_invoice_drafts'),{code:'42501'});
+  const live=await store.rpc('dpm_save_invoice_draft',{...draft,p_id:randomUUID(),p_simulation:false});
+  await assert.rejects(store.rpc('dpm_simulate_invoice_send',{p_id:live.id,p_revision:1}),/INVOICE_DRAFT_CHANGED/);
+  assert.equal((await stats()).invoiced,previous.invoiced);
 });
 
 test('normalizzazione lato server, campi extra e valori non validi',()=>{
